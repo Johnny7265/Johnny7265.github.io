@@ -26,13 +26,32 @@ header.startup {
   height: 100%;
 }
 
+header.startup {
+  min-height: 100vh;
+  height: auto;
+}
+
+header.startup .container {
+  padding-top: 4rem;
+  padding-bottom: 4rem;
+}
+
 header.startup hr {
-  margin-top: 200px;
-  margin-bottom: 30px; 
+  margin-top: 1.5rem;
+  margin-bottom: 1.5rem;
 }
 
 header.startup h1 {
-  font-size: 2rem; 
+  font-size: 2.2rem;
+}
+
+.waitlist {
+  max-width: 640px;
+  margin: 2rem auto 1rem;
+}
+
+section#features h2 {
+  font-weight: 700;
 }
 
 .btn {
