@@ -150,7 +150,7 @@ input[type=text], input[type=time], input[type=number], textarea, select {
 }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
 textarea { min-height: 140px; resize: vertical; line-height: 1.5; }
-.field { margin-bottom: 10px; }
+.field { display: block; margin-bottom: 10px; }
 .field > span { display: block; font-size: .82rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 

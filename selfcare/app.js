@@ -93,12 +93,15 @@ const EMOJIS = ['💧', '💊', '🚶', '🧘', '📖', '🌙', '💬', '🌿', 
 
 /* ---------- state ---------- */
 function defaultState() {
-  return { v: 1, settings: { name: 'Johnny', theme: 'auto', oneThing: false }, habits: DEFAULT_HABITS.map(h => ({ ...h })), days: {}, created: today() };
+  return { v: 1, settings: { name: 'Johnny', theme: 'auto', oneThing: false, remTip: false, reminders: { meds: { on: true, time: '09:00' }, checkin: { on: true, time: '21:00' } } }, habits: DEFAULT_HABITS.map(h => ({ ...h })), days: {}, created: today() };
 }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === 1 && s.days && s.habits) return { ...defaultState(), ...s, settings: { ...defaultState().settings, ...s.settings } };
+    if (s && s.v === 1 && s.days && s.habits) {
+      const def = defaultState(), st = s.settings || {};
+      return { ...def, ...s, settings: { ...def.settings, ...st, reminders: { ...def.settings.reminders, ...(st.reminders || {}) } } };
+    }
   } catch (e) { /* fall through */ }
   return defaultState();
 }
@@ -118,6 +121,80 @@ function sleepHours(sl) {
 }
 const moved = d => (d.moveMin || 0) > 0 || !!(d.habits || {}).move;
 const ui = { oneSkip: 0, jDate: null, range: 14, breath: 'easy', groundStep: -1, cleanup: null };
+
+/* ---------- reminders ---------- */
+const R = () => S.settings.reminders;
+const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fmtTime = t => { const [h, m] = t.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+const snoozed = (d, id) => ((d.snz || {})[id] || 0) > Date.now();
+const medsDue = (k = today()) => { const r = R().meds, d = peek(k); return r.on && nowHM() >= r.time && !(d.habits || {}).meds && !snoozed(d, 'meds'); };
+const eveDue = (k = today()) => { const r = R().checkin, d = peek(k); return r.on && nowHM() >= r.time && !d.eve && !snoozed(d, 'checkin'); };
+const REM_TEXT = {
+  meds: ['💊 Meds time', "Tap when you've taken them."],
+  checkin: ['🌙 Evening check-in', 'Two minutes to close the day kindly.'],
+};
+let remTimers = [];
+function scheduleReminders() {
+  remTimers.forEach(clearTimeout); remTimers = [];
+  Object.keys(REM_TEXT).forEach(id => {
+    const r = R()[id]; if (!r.on) return;
+    const [h, m] = r.time.split(':').map(Number), at = new Date(); at.setHours(h, m, 0, 0);
+    const snz = (peek(today()).snz || {})[id];
+    const t = snz && snz > Date.now() ? snz : at.getTime(), ms = t - Date.now();
+    if (ms <= 0 || ms > 864e5) return;
+    remTimers.push(setTimeout(() => {
+      if (!(id === 'meds' ? medsDue() : eveDue())) return;
+      if (current === 'today') render();
+      notify(...REM_TEXT[id], id);
+    }, ms + 500));
+  });
+}
+async function notify(title, body, tag) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const opt = { body, tag, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: './#today' } };
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) reg.showNotification(title, opt); else new Notification(title, opt);
+  } catch (e) { /* notifications unavailable */ }
+}
+const appUrl = () => location.origin + location.pathname + '#today';
+function icsText() {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const list = [['meds', '💊 Take your meds', 'Tick it off in Tend'], ['checkin', '🌙 Evening check-in', 'Two minutes to close the day kindly']];
+  const ev = list.filter(([id]) => R()[id].on).map(([id, sum, desc]) => [
+    'BEGIN:VEVENT', `UID:tend-${id}-${Date.now()}@tend`, `DTSTAMP:${stamp}`,
+    `DTSTART:${today().replace(/-/g, '')}T${R()[id].time.replace(':', '')}00`, 'DURATION:PT5M', 'RRULE:FREQ=DAILY',
+    `SUMMARY:${sum}`, `DESCRIPTION:${desc} — ${appUrl()}`, `URL:${appUrl()}`, 'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${sum}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'].join('\r\n'));
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Tend//Self-care//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n';
+}
+function gcalLink(id, title, details) {
+  const r = R()[id], d = today().replace(/-/g, ''), [h, m] = r.time.split(':').map(Number);
+  const endMin = Math.min(h * 60 + m + 5, 1439);
+  const p = new URLSearchParams({
+    action: 'TEMPLATE', text: title, details: `${details} — ${appUrl()}`,
+    dates: `${d}T${pad(h)}${pad(m)}00/${d}T${pad(endMin / 60 | 0)}${pad(endMin % 60)}00`,
+    recur: 'RRULE:FREQ=DAILY', ctz: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+  });
+  return 'https://calendar.google.com/calendar/render?' + p;
+}
+function reminderCards(k) {
+  let h = '';
+  if (!S.settings.remTip && (R().meds.on || R().checkin.on)) h += `<div class="card soft"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><p class="grow" style="margin:0">🔔 <b>New:</b> reminders for meds (${fmtTime(R().meds.time)}) and an evening check-in (${fmtTime(R().checkin.time)}). <a href="#settings">Change times &amp; get phone alerts</a></p><button class="x" data-a="remtip" aria-label="Dismiss">×</button></div></div>`;
+  if (medsDue(k)) h += `<div class="card peach"><h2>💊 Meds time</h2><p class="small muted">Your ${fmtTime(R().meds.time)} reminder.</p><div class="row end"><button class="btn ghost small" data-a="snooze" data-v="meds">In 1 hour</button><button class="btn small" data-a="medsdone">Took them</button></div></div>`;
+  if (eveDue(k)) h += `<div class="card lav"><h2>🌙 Evening check-in</h2><p class="small muted">Two minutes to close the day kindly.</p><div class="row end"><button class="btn ghost small" data-a="snooze" data-v="checkin">Later</button><button class="btn small" data-a="eve">Start</button></div></div>`;
+  return h;
+}
+function eveDialog() {
+  const k = today(), d = peek(k);
+  $('#dlg').innerHTML = `<form method="dialog" data-form="eve" data-k="${k}"><h2>🌙 Evening check-in</h2>
+    <div class="label" style="margin-top:0">How was today, overall?</div>${choiceRow(MOODS, d.mood, 'pick', k).replace(/data-a="pick"/g, 'data-a="pick" data-f2="mood"')}
+    <div class="label">Energy right now</div>${choiceRow(ENERGY, d.energy, 'pick', k).replace(/data-a="pick"/g, 'data-a="pick" data-f2="energy"')}
+    <label class="field" style="margin-top:12px"><span>One good thing from today</span><input type="text" name="good" maxlength="200" placeholder="Even a tiny one counts"></label>
+    <label class="field"><span>Anything to set down before sleep? (optional)</span><textarea name="note" style="min-height:90px" placeholder="Worries, thoughts, tomorrow's first step…"></textarea></label>
+    <div class="row end"><button type="button" class="btn ghost small" data-a="dlgclose">Not now</button><button class="btn small" value="save">Done for today</button></div></form>`;
+  $('#dlg').showModal();
+}
 
 /* ---------- helpers ---------- */
 function toast(msg) {
@@ -179,12 +256,12 @@ function viewToday() {
   const fab = `<a class="fab" href="#calm">🫧 I need a moment</a>`;
 
   if (S.settings.oneThing) {
-    return head + checkin + kind + oneThingCard(k) +
+    return head + reminderCards(k) + checkin + kind + oneThingCard(k) +
       `<p class="center small muted">“Just one thing” mode is on. <a href="#settings">Show everything</a></p>` + fab;
   }
   const hs = activeHabits(), doneN = hs.filter(h => isDone(h, d)).length;
   const sh = sleepHours(d.sleep), sl = d.sleep || {}, meals = d.meals || {};
-  return head + checkin + kind + oneThingCard(k) +
+  return head + reminderCards(k) + checkin + kind + oneThingCard(k) +
     `<div class="card"><h2>🌱 Today's habits <span class="spacer"></span><span class="muted small">${doneN} of ${hs.length}</span></h2>
       ${hs.map(h => habitRow(h, k)).join('') || '<p class="muted">No habits yet. <a href="#habits">Add one</a>.</p>'}
       <p class="small muted" style="margin:8px 0 0">Any amount counts. No streaks to break here.</p></div>
@@ -415,11 +492,32 @@ function viewSettings() {
     <div class="card"><label class="field"><span>Your name</span><input type="text" data-set="name" value="${esc(st.name)}" maxlength="30"></label>
       <div class="label">Theme</div><div class="chips">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="chip ${st.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div>
       <label class="switch" style="margin-top:12px"><span><b>“Just one thing” mode</b><br><span class="small muted">On heavy days, Today shows only a check-in and one tiny step.</span></span><input type="checkbox" data-set="oneThing" ${st.oneThing ? 'checked' : ''}></label></div>
+    ${remSettings()}
     ${standalone ? '' : `<div class="card soft"><h2>📲 Put it on your home screen</h2>${installEvt ? '<button class="btn small" data-a="install">Install app</button>' : ios ? '<p>In Safari, tap <b>Share</b> → <b>Add to Home Screen</b>.</p>' : '<p>Open your browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>'}<p class="small muted" style="margin:6px 0 0">It works offline once installed.</p></div>`}
     <div class="card"><h2>🔒 Your data</h2><p class="small muted">Everything stays on this device — no accounts, no servers. ${daysLogged} day${daysLogged === 1 ? '' : 's'} logged. Back up now and then, especially before switching phones.</p>
       <div class="row"><button class="btn small" data-a="export">Export backup</button><label class="btn ghost small" style="display:inline-flex;align-items:center">Import backup<input type="file" accept="application/json,.json" data-a="import" hidden></label></div>
       <div class="row" style="margin-top:14px"><button class="btn danger small" data-a="reset">Erase everything</button></div></div>
-    <p class="small muted center">Tend v1 · made for ${esc(st.name || 'you')} 💚</p>`;
+    <p class="small muted center">Tend v1.1 · made for ${esc(st.name || 'you')} 💚</p>`;
+}
+
+function remSettings() {
+  const row = (id, label) => { const r = R()[id]; return `<div class="switch"><label style="display:flex;gap:10px;align-items:center;flex:1;cursor:pointer"><input type="checkbox" data-rem="${id}" ${r.on ? 'checked' : ''}><b>${label}</b></label><input type="time" data-remt="${id}" value="${r.time}" style="width:128px;flex:none" aria-label="${label} time"></div>`; };
+  const anyOn = R().meds.on || R().checkin.on;
+  let notif = '';
+  if ('Notification' in window) {
+    notif = Notification.permission === 'granted' ? '<p class="small muted" style="margin:10px 0 0">✓ Pop-up notifications are on while Tend is open or in the background.</p>'
+      : Notification.permission === 'denied' ? '<p class="small muted" style="margin:10px 0 0">Pop-up notifications are blocked in your browser settings.</p>'
+      : '<button class="btn ghost small" data-a="notifperm" style="margin-top:10px">Also pop up while Tend is open</button>';
+  }
+  return `<div class="card"><h2>🔔 Reminders</h2>
+    ${row('meds', '💊 Meds')}${row('checkin', '🌙 Evening check-in')}
+    <p class="small muted" style="margin-top:6px">At these times a gentle card shows on Today until you tick it off.</p>
+    <div class="label">Alerts on your phone</div>
+    <p class="small muted">Web apps can't reliably buzz your phone while closed, so the dependable way is a daily repeating alert in your calendar. Tapping it can open Tend.</p>
+    ${anyOn ? `<div class="row"><button class="btn small" data-a="ics">📅 Add to Apple / phone calendar</button></div>
+    <div class="row" style="margin-top:8px">${R().meds.on ? `<a class="btn ghost small" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="${esc(gcalLink('meds', '💊 Take your meds', 'Tick it off in Tend'))}">Google Calendar: meds</a>` : ''}${R().checkin.on ? `<a class="btn ghost small" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="${esc(gcalLink('checkin', '🌙 Evening check-in', 'Two minutes to close the day kindly'))}">Google Calendar: check-in</a>` : ''}</div>
+    <p class="small muted" style="margin:8px 0 0">Changed a time later? Delete the old calendar event and add it again.</p>` : '<p class="small muted">Turn on a reminder to add it to your calendar.</p>'}
+    ${notif}</div>`;
 }
 
 /* ---------- router ---------- */
@@ -428,6 +526,7 @@ let current = null;
 function render(scrollTop) {
   const tab = (location.hash.slice(1) || 'today');
   const v = VIEWS[tab] ? tab : 'today';
+  if (v === 'settings' && !S.settings.remTip) { S.settings.remTip = true; save(); }
   if (v !== current) { stopBreath(); stopTimer(); ui.groundStep = -1; if (v !== 'journal') ui.jDate = null; }
   const y = scrollY;
   $('#view').innerHTML = VIEWS[v]();
@@ -459,6 +558,18 @@ const A = {
     else { (d.wins = d.wins || []).push(e.t); }
     save(); render(); toast(pick(CHEERS, Date.now()));
   },
+  remtip() { S.settings.remTip = true; save(); render(); },
+  snooze(e) { const d = day(today()); d.snz = d.snz || {}; d.snz[e.v] = Date.now() + 3600e3; save(); scheduleReminders(); render(); toast("I'll remind you in an hour"); },
+  medsdone() { const d = day(today()); d.habits = d.habits || {}; d.habits.meds = true; save(); render(); toast('💊 Done — nice.'); },
+  eve() { eveDialog(); },
+  pick(e, el) { day(e.k)[e.f2] = +e.v; save(); el.parentNode.querySelectorAll('.choice').forEach(b => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); }); },
+  ics() {
+    const u = URL.createObjectURL(new Blob([icsText()], { type: 'text/calendar' }));
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) location.href = u;
+    else { const a = document.createElement('a'); a.href = u; a.download = 'tend-reminders.ics'; a.click(); }
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  },
+  async notifperm() { try { await Notification.requestPermission(); } catch (e) { /* ignore */ } render(); if (Notification.permission === 'granted') { notify('🌿 Tend', 'Notifications are on.', 'test'); scheduleReminders(); } },
   hedit(e) { habitDialog(e.id); },
   hnew() { habitDialog(null); },
   emo(e, el) { el.parentNode.querySelectorAll('button').forEach(b => b.classList.remove('on')); el.classList.add('on'); el.closest('form').elements.emoji.value = e.v; },
@@ -497,6 +608,12 @@ document.addEventListener('submit', ev => {
   if (f.dataset.form === 'win') {
     ev.preventDefault(); const v = f.w.value.trim(); if (!v) return;
     const d = day(f.dataset.k); (d.wins = d.wins || []).push(v); save(); render(); toast(pick(CHEERS, v.length));
+  } else if (f.dataset.form === 'eve') {
+    const d = day(f.dataset.k), E = f.elements, good = E.good.value.trim(), note = E.note.value.trim();
+    if (good) { d.grat = d.grat || []; const i = [0, 1, 2].find(j => !d.grat[j]); if (i == null) (d.wins = d.wins || []).push(good); else d.grat[i] = good; }
+    if (note) d.note = (d.note ? d.note + '\n\n' : '') + '🌙 ' + note;
+    d.eve = true; save(); render();
+    toast(`Day closed. Rest well${S.settings.name ? ', ' + S.settings.name : ''} 🌙`);
   } else if (f.dataset.form === 'habit') {
     const E = f.elements, name = E.name.value.trim(); if (!name) return;
     const data = { name, emoji: E.emoji.value, type: E.type.value, target: Math.max(1, +E.target.value || 1), unit: E.unit.value.trim() };
@@ -520,6 +637,8 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.dataset.f && el.dataset.f.startsWith('sleep')) render();
+  if (el.dataset.rem) { R()[el.dataset.rem].on = el.checked; save(); scheduleReminders(); render(); }
+  if (el.dataset.remt && el.value) { R()[el.dataset.remt].time = el.value; save(); scheduleReminders(); render(); toast(`Reminder set for ${fmtTime(el.value)}`); }
   if (el.dataset.set === 'oneThing') { S.settings.oneThing = el.checked; save(); toast(el.checked ? 'Keeping it simple 🌿' : 'Showing everything'); }
   if (el.dataset.a === 'import' && el.files[0]) {
     el.files[0].text().then(t => {
@@ -541,7 +660,12 @@ document.addEventListener('pointerdown', showTip);
 /* ---------- boot ---------- */
 applyTheme();
 render(true);
+scheduleReminders();
 // re-render Today when a new day starts while the app is open
 let lastDay = today();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastDay) { lastDay = today(); ui.oneSkip = 0; render(true); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (today() !== lastDay) { lastDay = today(); ui.oneSkip = 0; render(true); } else if (current === 'today') render();
+  scheduleReminders();
+});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
