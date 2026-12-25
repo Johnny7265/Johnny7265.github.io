@@ -1,0 +1,52 @@
+name: Android APK
+
+on:
+  push:
+    branches: [master, 'claude/**']
+    paths: ['selfcare/**', 'android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build signed APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          TEND_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/master' && secrets.TEND_KEYSTORE_PASSWORD || '' }}
+          OUT: ${{ github.workspace }}/tend.apk
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/master" ] && [ -z "$TEND_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the TEND_KEYSTORE_PASSWORD repository secret so builds can be installed as updates."; exit 1
+          fi
+          bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tend-apk-${{ github.run_number }}
+          path: tend.apk
+      - name: Publish release (latest download link)
+        if: github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Tend build ${{ github.run_number }}
+          body: |
+            Download: https://github.com/${{ github.repository }}/releases/latest/download/tend.apk
+            Built from ${{ github.sha }}.
+          files: tend.apk
+          make_latest: 'true'

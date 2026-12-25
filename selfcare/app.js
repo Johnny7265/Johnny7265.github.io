@@ -106,7 +106,7 @@ function load() {
   return defaultState();
 }
 let S = load();
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const save = () => { localStorage.setItem(KEY, JSON.stringify(S)); if (NATIVE) { clearTimeout(save._t); save._t = setTimeout(planNative, 800); } };
 const day = k => S.days[k] || (S.days[k] = {});
 const peek = k => S.days[k] || {};
 const activeHabits = () => S.habits.filter(h => !h.archived);
@@ -121,6 +121,54 @@ function sleepHours(sl) {
 }
 const moved = d => (d.moveMin || 0) > 0 || !!(d.habits || {}).move;
 const ui = { oneSkip: 0, jDate: null, range: 14, breath: 'easy', groundStep: -1, cleanup: null };
+
+/* ---------- Android app (Capacitor) ---------- */
+const CAP = window.Capacitor;
+const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
+const PLUG = NATIVE ? CAP.Plugins : {};
+const REPO = 'Johnny7265/Johnny7265.github.io';
+const APK_URL = `https://github.com/${REPO}/releases/latest/download/tend.apk`;
+const upd = { build: null, latest: null };
+// Schedule the next 30 days of reminders as real Android notifications, skipping today's if already done.
+async function planNative() {
+  const LN = PLUG.LocalNotifications; if (!LN) return;
+  try {
+    let perm = await LN.checkPermissions();
+    if (perm.display !== 'granted' && (R().meds.on || R().checkin.on)) perm = await LN.requestPermissions();
+    const pending = await LN.getPending();
+    if (pending.notifications.length) await LN.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) });
+    if (perm.display !== 'granted') return;
+    const list = [], now = Date.now();
+    [['meds', 1000], ['checkin', 2000]].forEach(([id, base]) => {
+      const r = R()[id]; if (!r.on) return;
+      const [h, m] = r.time.split(':').map(Number);
+      for (let i = 0; i < 30; i++) {
+        const k = addDays(today(), i), at = parseKey(k); at.setHours(h, m, 0, 0);
+        if (i === 0) {
+          const d = peek(k), snz = (d.snz || {})[id];
+          if (id === 'meds' ? (d.habits || {}).meds : d.eve) continue;
+          if (snz && snz > now) at.setTime(snz);
+        }
+        if (at.getTime() <= now + 5000) continue;
+        list.push({ id: base + i, title: REM_TEXT[id][0], body: REM_TEXT[id][1], schedule: { at, allowWhileIdle: true }, smallIcon: 'ic_stat_tend', iconColor: '#5f8f80', extra: { tab: 'today' } });
+      }
+    });
+    if (list.length) await LN.schedule({ notifications: list });
+  } catch (e) { console.warn('notifications', e); }
+}
+async function checkUpdate(force) {
+  if (!NATIVE) return;
+  try {
+    if (upd.build == null) upd.build = (await (await fetch('build.json')).json()).build;
+    const last = +localStorage.getItem('tend.updChecked') || 0;
+    if (!force && Date.now() - last < 6 * 3600e3 && upd.latest != null) return;
+    const rel = await (await fetch(`https://api.github.com/repos/${REPO}/releases/latest`)).json();
+    upd.latest = parseInt(String(rel.tag_name || '').replace(/\D/g, ''), 10) || null;
+    localStorage.setItem('tend.updChecked', Date.now());
+    if (current === 'today' || current === 'settings') render();
+  } catch (e) { /* offline */ }
+}
+const hasUpdate = () => upd.build != null && upd.latest != null && upd.latest > upd.build;
 
 /* ---------- reminders ---------- */
 const R = () => S.settings.reminders;
@@ -180,6 +228,7 @@ function gcalLink(id, title, details) {
 }
 function reminderCards(k) {
   let h = '';
+  if (hasUpdate()) h += `<div class="card soft"><h2>✨ A new version of Tend is ready</h2><p class="small muted">Your data stays put when you update.</p><div class="row end"><button class="btn small" data-a="getapk">Download update</button></div></div>`;
   if (!S.settings.remTip && (R().meds.on || R().checkin.on)) h += `<div class="card soft"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><p class="grow" style="margin:0">🔔 <b>New:</b> reminders for meds (${fmtTime(R().meds.time)}) and an evening check-in (${fmtTime(R().checkin.time)}). <a href="#settings">Change times &amp; get phone alerts</a></p><button class="x" data-a="remtip" aria-label="Dismiss">×</button></div></div>`;
   if (medsDue(k)) h += `<div class="card peach"><h2>💊 Meds time</h2><p class="small muted">Your ${fmtTime(R().meds.time)} reminder.</p><div class="row end"><button class="btn ghost small" data-a="snooze" data-v="meds">In 1 hour</button><button class="btn small" data-a="medsdone">Took them</button></div></div>`;
   if (eveDue(k)) h += `<div class="card lav"><h2>🌙 Evening check-in</h2><p class="small muted">Two minutes to close the day kindly.</p><div class="row end"><button class="btn ghost small" data-a="snooze" data-v="checkin">Later</button><button class="btn small" data-a="eve">Start</button></div></div>`;
@@ -493,11 +542,13 @@ function viewSettings() {
       <div class="label">Theme</div><div class="chips">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="chip ${st.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div>
       <label class="switch" style="margin-top:12px"><span><b>“Just one thing” mode</b><br><span class="small muted">On heavy days, Today shows only a check-in and one tiny step.</span></span><input type="checkbox" data-set="oneThing" ${st.oneThing ? 'checked' : ''}></label></div>
     ${remSettings()}
-    ${standalone ? '' : `<div class="card soft"><h2>📲 Put it on your home screen</h2>${installEvt ? '<button class="btn small" data-a="install">Install app</button>' : ios ? '<p>In Safari, tap <b>Share</b> → <b>Add to Home Screen</b>.</p>' : '<p>Open your browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>'}<p class="small muted" style="margin:6px 0 0">It works offline once installed.</p></div>`}
+    ${NATIVE ? `<div class="card"><h2>📱 App version</h2><p class="small muted">Build ${upd.build ?? '…'}${upd.latest != null ? (hasUpdate() ? ` · build ${upd.latest} is available` : ' · up to date') : ''}</p><div class="row"><button class="btn ghost small" data-a="chkupd">Check for updates</button>${hasUpdate() ? '<button class="btn small" data-a="getapk">Download update</button>' : ''}</div></div>`
+      : `<div class="card soft"><h2>🤖 Android app</h2><p class="small muted">Real notifications even when closed. Before switching, tap <b>Export backup</b> below, then <b>Import backup</b> inside the app.</p><a class="btn small" style="text-decoration:none;display:inline-flex;align-items:center" href="${APK_URL}">Download Tend for Android</a></div>`}
+    ${standalone || NATIVE ? '' : `<div class="card soft"><h2>📲 Put it on your home screen</h2>${installEvt ? '<button class="btn small" data-a="install">Install app</button>' : ios ? '<p>In Safari, tap <b>Share</b> → <b>Add to Home Screen</b>.</p>' : '<p>Open your browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>'}<p class="small muted" style="margin:6px 0 0">It works offline once installed.</p></div>`}
     <div class="card"><h2>🔒 Your data</h2><p class="small muted">Everything stays on this device — no accounts, no servers. ${daysLogged} day${daysLogged === 1 ? '' : 's'} logged. Back up now and then, especially before switching phones.</p>
       <div class="row"><button class="btn small" data-a="export">Export backup</button><label class="btn ghost small" style="display:inline-flex;align-items:center">Import backup<input type="file" accept="application/json,.json" data-a="import" hidden></label></div>
       <div class="row" style="margin-top:14px"><button class="btn danger small" data-a="reset">Erase everything</button></div></div>
-    <p class="small muted center">Tend v1.1 · made for ${esc(st.name || 'you')} 💚</p>`;
+    <p class="small muted center">Tend v1.2${NATIVE && upd.build != null ? ' (build ' + upd.build + ')' : ''} · made for ${esc(st.name || 'you')} 💚</p>`;
 }
 
 function remSettings() {
@@ -512,12 +563,12 @@ function remSettings() {
   return `<div class="card"><h2>🔔 Reminders</h2>
     ${row('meds', '💊 Meds')}${row('checkin', '🌙 Evening check-in')}
     <p class="small muted" style="margin-top:6px">At these times a gentle card shows on Today until you tick it off.</p>
-    <div class="label">Alerts on your phone</div>
+    ${NATIVE ? `<p class="small muted">✓ Tend sends phone notifications at these times, even when it's closed. Already done for the day? That reminder is skipped.</p><button class="btn ghost small" data-a="testnotif">Send a test notification</button>` : `<div class="label">Alerts on your phone</div>
     <p class="small muted">Web apps can't reliably buzz your phone while closed, so the dependable way is a daily repeating alert in your calendar. Tapping it can open Tend.</p>
     ${anyOn ? `<div class="row"><button class="btn small" data-a="ics">📅 Add to Apple / phone calendar</button></div>
     <div class="row" style="margin-top:8px">${R().meds.on ? `<a class="btn ghost small" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="${esc(gcalLink('meds', '💊 Take your meds', 'Tick it off in Tend'))}">Google Calendar: meds</a>` : ''}${R().checkin.on ? `<a class="btn ghost small" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="${esc(gcalLink('checkin', '🌙 Evening check-in', 'Two minutes to close the day kindly'))}">Google Calendar: check-in</a>` : ''}</div>
     <p class="small muted" style="margin:8px 0 0">Changed a time later? Delete the old calendar event and add it again.</p>` : '<p class="small muted">Turn on a reminder to add it to your calendar.</p>'}
-    ${notif}</div>`;
+    ${notif}`}</div>`;
 }
 
 /* ---------- router ---------- */
@@ -590,10 +641,26 @@ const A = {
   range(e) { ui.range = +e.v; render(); },
   theme(e) { S.settings.theme = e.v; save(); applyTheme(); render(); },
   async install() { if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; render(); } },
-  export() {
+  async export() {
+    if (NATIVE && PLUG.Filesystem && PLUG.Share) {
+      try {
+        const f = await PLUG.Filesystem.writeFile({ path: `tend-backup-${today()}.json`, data: JSON.stringify(S, null, 2), directory: 'CACHE', encoding: 'utf8' });
+        await PLUG.Share.share({ title: 'Tend backup', text: 'Tend backup', url: f.uri, dialogTitle: 'Save your Tend backup' });
+      } catch (e) { if (!/cancel/i.test(String(e && e.message))) alert('Could not export: ' + (e && e.message)); }
+      return;
+    }
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `tend-backup-${today()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Backup saved');
+  },
+  getapk() { location.href = APK_URL; },
+  chkupd() { toast('Checking…'); checkUpdate(true).then(() => toast(hasUpdate() ? 'Update available ✨' : "You're up to date")); },
+  async testnotif() {
+    const LN = PLUG.LocalNotifications; if (!LN) return;
+    let p = await LN.checkPermissions(); if (p.display !== 'granted') p = await LN.requestPermissions();
+    if (p.display !== 'granted') return alert('Notifications are turned off for Tend in Android settings.');
+    await LN.schedule({ notifications: [{ id: 99, title: '🌿 Tend', body: 'Notifications work. See you at reminder time.', schedule: { at: new Date(Date.now() + 3000) }, smallIcon: 'ic_stat_tend', iconColor: '#5f8f80' }] });
+    toast('Arriving in 3 seconds');
   },
   reset() { if (confirm('Erase all your data on this device? This cannot be undone.') && confirm('Really erase everything?')) { S = defaultState(); save(); applyTheme(); location.hash = '#today'; render(true); toast('Fresh start 🌱'); } },
 };
@@ -661,11 +728,13 @@ document.addEventListener('pointerdown', showTip);
 applyTheme();
 render(true);
 scheduleReminders();
+if (NATIVE) { planNative(); checkUpdate(); PLUG.LocalNotifications && PLUG.LocalNotifications.addListener('localNotificationActionPerformed', () => { location.hash = '#today'; }); }
 // re-render Today when a new day starts while the app is open
 let lastDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (today() !== lastDay) { lastDay = today(); ui.oneSkip = 0; render(true); } else if (current === 'today') render();
   scheduleReminders();
+  if (NATIVE) { planNative(); checkUpdate(); }
 });
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
