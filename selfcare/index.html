@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Tend · self-care</title>
-  <meta name="description" content="A gentle, private self-care companion.">
-  <meta name="theme-color" content="#f5f2ec">
+  <title>Tend</title>
+  <meta name="description" content="A gentle, private self-care companion: routines, calm and growth.">
+  <meta name="theme-color" content="#F5EFE6">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -13,17 +13,17 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fonts/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
   <main id="view" tabindex="-1"></main>
 
   <nav class="tabs" aria-label="Sections">
-    <a href="#today" data-tab="today"><span aria-hidden="true">☀️</span>Today</a>
-    <a href="#habits" data-tab="habits"><span aria-hidden="true">🌱</span>Habits</a>
-    <a href="#journal" data-tab="journal"><span aria-hidden="true">📓</span>Journal</a>
-    <a href="#calm" data-tab="calm"><span aria-hidden="true">🫧</span>Calm</a>
-    <a href="#trends" data-tab="trends"><span aria-hidden="true">📈</span>Trends</a>
+    <a href="#today" data-tab="today"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg></span>Today</a>
+    <a href="#calm" data-tab="calm"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9c3-2 6 2 9 0s6 2 9 0M3 15c3-2 6 2 9 0s6 2 9 0"/></svg></span>Calm</a>
+    <a href="#growth" data-tab="growth"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 20c4-1 5-5 9-6s5-6 9-8"/><circle cx="21" cy="6" r="1.5"/></svg></span>Growth</a>
   </nav>
 
   <dialog id="dlg"></dialog>
