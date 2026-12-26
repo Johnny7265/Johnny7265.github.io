@@ -23,7 +23,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
   wave: '<path d="M3 9c3-2 6 2 9 0s6 2 9 0M3 15c3-2 6 2 9 0s6 2 9 0"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
@@ -315,7 +315,8 @@ function viewToday() {
     <div class="top-actions"><a class="pill" href="#calm" aria-label="SOS: calm tools">${ic('wave', 16)}SOS</a><a class="icon-btn" href="#settings" aria-label="Settings">${ic('gear')}</a></div></header>
     ${sunArc(done, steps.length)}
     ${noticeCards(k)}
-    <div class="timeline">${routines.map((r, i) => routineItem(r, k, now, i === routines.length - 1)).join('') || `<p class="muted">No routines yet. <a href="#settings">Add a step</a>.</p>`}</div>
+    <div class="timeline">${routines.map((r, i) => routineItem(r, k, now, i === routines.length - 1)).join('') || `<p class="muted">No routines yet.</p>`}</div>
+    <div class="row" style="margin:-4px 0 14px 38px"><a class="btn sm ghost" href="#settings?routines">${ic('edit', 16)}Edit routines</a></div>
     <div class="notice olive" style="margin-top:4px"><span class="badge">${ic('leaf', 18)}</span><p>${esc(insight)}</p></div>`;
 }
 
@@ -455,7 +456,7 @@ function viewSettings() {
   return `<header class="top"><div><p class="eyebrow">Settings</p><h1>Make it yours</h1></div><a class="icon-btn" href="#today" aria-label="Back">${ic('back')}</a></header>
     <div class="section card"><label class="field"><span>Your name</span><input type="text" data-set="name" value="${esc(st.name)}" maxlength="30"></label>
       <div class="field" style="margin:0"><span>Appearance</span><div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="${st.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div></div></div>
-    <div class="section"><div class="sec-head"><h2>Routines</h2><button class="link" data-a="hnew">${ic('plus', 16)}Add step</button></div>
+    <div class="section" id="routines"><div class="sec-head"><h2>Routines</h2><button class="link" data-a="hnew">${ic('plus', 16)}Add step</button></div>
       <div class="card" style="padding-top:4px">${routines}${paused.length ? `<p class="group-label">Paused</p>${paused.map(h => `<div class="list-row"><span class="nm" style="color:var(--muted)">${esc(h.name)}</span>${editBtn(h)}</div>`).join('')}` : ''}</div></div>
     <div class="section"><div class="sec-head"><h2>Reminders</h2></div><div class="card">${remRow('meds', 'Meds')}${remRow('checkin', 'Close the day')}${alerts}</div></div>
     ${NATIVE ? `<div class="section"><div class="sec-head"><h2>App</h2></div><div class="card"><p class="small muted">Build ${upd.build ?? '…'}${upd.latest != null ? (hasUpdate() ? ` · build ${upd.latest} is available` : ' · up to date') : ''}</p><div class="row" style="margin-top:10px"><button class="btn sm ghost" data-a="chkupd">Check for updates</button>${hasUpdate() ? '<button class="btn sm" data-a="getapk">Update</button>' : ''}</div></div></div>`
@@ -517,7 +518,8 @@ function render(scrollTop) {
   $('#view').innerHTML = VIEWS[v]();
   document.querySelectorAll('.tabs a').forEach(a => { const on = a.dataset.tab === v; a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
   if (v === 'growth') drawPath();
-  if (v !== current || scrollTop) scrollTo(0, 0); else scrollTo(0, y);
+  if (location.hash.includes('?routines') && $('#routines')) $('#routines').scrollIntoView();
+  else if (v !== current || scrollTop) scrollTo(0, 0); else scrollTo(0, y);
   current = v;
 }
 addEventListener('hashchange', () => render(true));
