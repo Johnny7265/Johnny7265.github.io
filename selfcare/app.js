@@ -315,7 +315,8 @@ function viewToday() {
     <div class="top-actions"><a class="pill" href="#calm" aria-label="SOS: calm tools">${ic('wave', 16)}SOS</a><a class="icon-btn" href="#settings" aria-label="Settings">${ic('gear')}</a></div></header>
     ${sunArc(done, steps.length)}
     ${noticeCards(k)}
-    <div class="timeline">${routines.map((r, i) => routineItem(r, k, now, i === routines.length - 1)).join('') || `<p class="muted">No routines yet. <a href="#settings">Add a step</a>.</p>`}</div>
+    <div class="timeline">${routines.map((r, i) => routineItem(r, k, now, i === routines.length - 1)).join('') || `<p class="muted">No routines yet.</p>`}</div>
+    <div class="row" style="margin:-4px 0 14px 38px"><a class="btn sm ghost" href="#settings?routines">${ic('edit', 16)}Edit routines</a></div>
     <div class="notice olive" style="margin-top:4px"><span class="badge">${ic('leaf', 18)}</span><p>${esc(insight)}</p></div>`;
 }
 
@@ -455,7 +456,7 @@ function viewSettings() {
   return `<header class="top"><div><p class="eyebrow">Settings</p><h1>Make it yours</h1></div><a class="icon-btn" href="#today" aria-label="Back">${ic('back')}</a></header>
     <div class="section card"><label class="field"><span>Your name</span><input type="text" data-set="name" value="${esc(st.name)}" maxlength="30"></label>
       <div class="field" style="margin:0"><span>Appearance</span><div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button class="${st.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div></div></div>
-    <div class="section"><div class="sec-head"><h2>Routines</h2><button class="link" data-a="hnew">${ic('plus', 16)}Add step</button></div>
+    <div class="section" id="routines"><div class="sec-head"><h2>Routines</h2><button class="link" data-a="hnew">${ic('plus', 16)}Add step</button></div>
       <div class="card" style="padding-top:4px">${routines}${paused.length ? `<p class="group-label">Paused</p>${paused.map(h => `<div class="list-row"><span class="nm" style="color:var(--muted)">${esc(h.name)}</span>${editBtn(h)}</div>`).join('')}` : ''}</div></div>
     <div class="section"><div class="sec-head"><h2>Reminders</h2></div><div class="card">${remRow('meds', 'Meds')}${remRow('checkin', 'Close the day')}${alerts}</div></div>
     ${NATIVE ? `<div class="section"><div class="sec-head"><h2>App</h2></div><div class="card"><p class="small muted">Build ${upd.build ?? '…'}${upd.latest != null ? (hasUpdate() ? ` · build ${upd.latest} is available` : ' · up to date') : ''}</p><div class="row" style="margin-top:10px"><button class="btn sm ghost" data-a="chkupd">Check for updates</button>${hasUpdate() ? '<button class="btn sm" data-a="getapk">Update</button>' : ''}</div></div></div>`
@@ -517,7 +518,8 @@ function render(scrollTop) {
   $('#view').innerHTML = VIEWS[v]();
   document.querySelectorAll('.tabs a').forEach(a => { const on = a.dataset.tab === v; a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
   if (v === 'growth') drawPath();
-  if (v !== current || scrollTop) scrollTo(0, 0); else scrollTo(0, y);
+  if (location.hash.includes('?routines') && $('#routines')) $('#routines').scrollIntoView();
+  else if (v !== current || scrollTop) scrollTo(0, 0); else scrollTo(0, y);
   current = v;
 }
 addEventListener('hashchange', () => render(true));
